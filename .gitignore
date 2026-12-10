@@ -17,3 +17,15 @@ dist/
 .mypy_cache/
 .pytest_cache/
 .ruff_cache/
+
+# Test coverage
+.coverage
+htmlcov/
+
+# Local environment files
+.env
+.env.*
+!.env.example
+
+# OS files
+.DS_Store
