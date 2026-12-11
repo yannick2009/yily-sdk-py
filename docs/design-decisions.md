@@ -30,7 +30,7 @@ This document separates technical decisions **confirmed** with the maintainer fr
 ### Error Model
 
 - Base class `YilyError(Exception)` and `APIError(YilyError)` exposing `status_code`, `api_code`, and `message`.
-- Confirmed 20-code catalog (`MISSING_BASE_URL` through `INVALID_TRANSPORT`) and HTTP status mapping (`401` → `UNAUTHORIZED`, `404` → `NOT_FOUND`, other non-2xx → `API_ERROR`).
+- Confirmed 21-code catalog (`MISSING_BASE_URL` through `INVALID_TRANSPORT`) and HTTP status mapping (`401` → `UNAUTHORIZED`, `404` → `NOT_FOUND`, other non-2xx → `API_ERROR`).
 - Distinction between `VARIABLE_NOT_FOUND` (absent from batch `200` response) and HTTP `404` (`APIError` with `NOT_FOUND`, including missing explicit versions carrying the server `api_code`).
 
 ### HTTP Transport, Deadlines, and Cancellation
