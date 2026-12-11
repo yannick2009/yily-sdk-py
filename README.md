@@ -8,11 +8,14 @@ Official Python SDK for [Yily](https://github.com/yannick2009/yily), a lightweig
 
 **Simple and effective.**
 
-This SDK is designed for application developers who consume configurations from a Yily instance using a read-only Personal Access Token (PAT), without having to manage HTTP requests, headers, JSON parsing, or type conversions manually. It intentionally stays independent of Yily administration workflows.
+This SDK is designed for application developers who consume configurations from a Yily instance using a read-only Personal Access Token (PAT), without having to manage HTTP requests, headers, JSON parsing, or type conversions manually. It is synchronous, read-only, uses only the Python standard library at runtime, and intentionally stays independent of Yily administration workflows.
+
+- **PyPI distribution / import name:** `yily`
+- **Repository:** `yannick2009/yily-sdk-py`
 
 ## Requirements
 
-- Python `>=3.10`
+- Python `>=3.11`
 
 ## Development Setup
 
@@ -42,6 +45,7 @@ Contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) before
 
 ## Resources
 
+- [Technical Documentation](docs/README.md)
 - [Yily Main Repository](https://github.com/yannick2009/yily)
 - [Official SDK Guidelines](https://github.com/yannick2009/yily/blob/main/docs/sdk-guidelines.md)
 - [Issue Tracker](https://github.com/yannick2009/yily-sdk-py/issues)

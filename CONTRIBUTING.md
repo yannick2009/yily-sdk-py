@@ -13,9 +13,9 @@ Thank you for your interest in contributing to the official Python SDK for Yily.
 All contributions should follow:
 
 1. The [official Yily SDK Guidelines](https://github.com/yannick2009/yily/blob/main/docs/sdk-guidelines.md).
-2. Idiomatic, readable, and maintainable Python (`>=3.10`).
+2. Idiomatic, readable, and maintainable Python (`>=3.11`).
 3. Strict static typing (`mypy` in strict mode, PEP 561 `py.typed`).
-4. Minimal external dependencies — prefer the Python standard library whenever it is sufficient.
+4. Zero external runtime dependencies — the SDK runtime must rely exclusively on the Python standard library.
 5. Careful handling of Personal Access Tokens and sensitive configuration values (never commit `.env` files, and never leak tokens in logs or error messages).
 
 ## Development Setup
@@ -56,7 +56,7 @@ To automatically format code with Ruff:
 ruff format .
 ```
 
-All pull requests targeting `develop` or `main` are automatically verified by GitHub Actions across Python 3.10 through 3.13.
+All pull requests targeting `develop` or `main` are automatically verified by GitHub Actions across Python 3.11 through 3.15.
 
 ## Branches
 

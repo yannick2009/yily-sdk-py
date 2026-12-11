@@ -3,22 +3,23 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "yily-sdk"
-version = "0.1.0"
+name = "yily"
+dynamic = ["version"]
 description = "Official Python SDK for Yily configuration management"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = []
 classifiers = [
     "Development Status :: 2 - Pre-Alpha",
     "Intended Audience :: Developers",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Typing :: Typed",
 ]
 
@@ -34,11 +35,14 @@ Homepage = "https://github.com/yannick2009/yily-sdk-py"
 Repository = "https://github.com/yannick2009/yily-sdk-py"
 Issues = "https://github.com/yannick2009/yily-sdk-py/issues"
 
+[tool.hatch.version]
+path = "src/yily/__init__.py"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/yily"]
 
 [tool.ruff]
-target-version = "py310"
+target-version = "py311"
 line-length = 88
 src = ["src", "tests"]
 
@@ -46,7 +50,7 @@ src = ["src", "tests"]
 select = ["E", "W", "F", "I", "UP", "B", "SIM", "RUF"]
 
 [tool.mypy]
-python_version = "3.10"
+python_version = "3.11"
 strict = true
 mypy_path = "src"
 files = ["src", "tests"]
