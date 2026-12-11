@@ -17,7 +17,7 @@ This directory records the functional contract and technical design decisions fo
 | Execution model (synchronous, read-only, explicit config) | Confirmed | Five functional config fields confirmed; exact Python field names/types remain to be finalized. |
 | Functional API, batch retrieval & version rules | Confirmed | `Client(config)`, `get()`, `get_version()`, `get_all()`, `load()`, batch `POST` endpoint, and version semantics confirmed. |
 | Loader functional behavior & native conversions | Confirmed | Atomic assignment, supported native types, and strict duration grammar (`datetime.timedelta`) confirmed. |
-| Error model & 20-code machine catalog | Confirmed | `YilyError(Exception)`, `APIError` (`status_code`, `api_code`, `message`), and HTTP mappings confirmed. |
+| Error model & 21-code machine catalog | Confirmed | `YilyError(Exception)`, `APIError` (`status_code`, `api_code`, `message`), and HTTP mappings confirmed. |
 | Custom HTTP transport principles, global deadline & `threading.Event` cancellation | Confirmed | Single-method `typing.Protocol` contract principles confirmed; stdlib backend and edge cases remain open. |
 | Security rules (HTTPS, no env-var credentials, no logging/persistence) | Confirmed | Documented in [sdk-contract.md](sdk-contract.md). |
 | Loader Python field mapping mechanism | Open | `typing.Annotated` vs `dataclasses.field(metadata=...)` not yet decided. |
