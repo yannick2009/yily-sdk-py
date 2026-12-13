@@ -2,7 +2,7 @@
 
 Official Python SDK for [Yily](https://github.com/yannick2009/yily), a lightweight configuration management tool.
 
-> **Status:** Early development (pre-alpha). The SDK API is currently being designed and the package is not yet published on PyPI.
+> **Status:** Early development (pre-alpha). The SDK is under active implementation and is not yet published on PyPI.
 
 ## Philosophy
 
@@ -17,27 +17,16 @@ This SDK is designed for application developers who consume configurations from 
 
 - Python `>=3.11`
 
-## Development Setup
+## Development Quick Start
 
-Clone the repository and install the package with its development dependencies inside a virtual environment:
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install --upgrade pip
-python -m pip install -e ".[dev]"
-```
-
-## Code Quality and Tests
-
-Run the same checks locally as those enforced by CI:
+The repository provides a reproducible [Nix](https://nixos.org/) development shell with [Just](https://github.com/casey/just) recipes matching the other Yily SDKs:
 
 ```bash
-ruff format --check .
-ruff check .
-mypy
-pytest
+nix develop
+just check
 ```
+
+Run `just` to list all available recipes (`fmt`, `lint`, `test`, `check`, `build`, `format-nix`). For setup without Nix (`venv` + `pip`) and the full contribution workflow, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Contributing
 
