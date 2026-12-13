@@ -29,3 +29,7 @@ htmlcov/
 
 # OS files
 .DS_Store
+
+# Nix build outputs
+result
+result-*
