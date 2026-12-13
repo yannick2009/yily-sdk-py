@@ -23,8 +23,9 @@ All contributions must follow:
 
 ### Prerequisites
 
-- Python `>=3.11`
 - Git
+- **Recommended:** [Nix](https://nixos.org/) (with flakes enabled) — provides Python, Ruff, Mypy, Pytest, build tools, `nixfmt`, and `just` automatically.
+- **Without Nix:** Python `>=3.11`.
 
 ### 1. Clone the Repository
 
@@ -45,7 +46,17 @@ cd yily-sdk-py
 git remote add upstream https://github.com/yannick2009/yily-sdk-py.git
 ```
 
-### 2. Create and Activate a Virtual Environment
+### 2. Enter the Development Environment
+
+**Recommended (Nix + Just):**
+
+```bash
+nix develop
+```
+
+The Nix shell provides Python, `ruff`, `mypy`, `pytest`, `build`, `hatchling`, `nixfmt`, and `just`, and prepares a reusable editable install outside the repository so `just check` works immediately without network access.
+
+**Without Nix (`venv` + `pip`):**
 
 ```bash
 python3 -m venv .venv
@@ -56,14 +67,14 @@ Activate it:
 - **Linux / macOS:** `source .venv/bin/activate`
 - **Windows (PowerShell):** `.venv\Scripts\Activate.ps1`
 
-### 3. Install in Editable Mode with Development Tools
+Then install the package in editable mode with its development tools (`ruff`, `mypy`, `pytest`):
 
 ```bash
 python -m pip install --upgrade pip
 python -m pip install -e ".[dev]"
 ```
 
-This installs the package in editable mode together with the development tools configured in `pyproject.toml`: `ruff`, `mypy`, and `pytest`.
+*(If you have `just` installed locally outside Nix, `just install` runs `python -m pip install -e ".[dev]"`.)*
 
 ## Git Workflow and Branches
 
@@ -118,12 +129,25 @@ Examples:
 - `docs: clarify batch retrieval and duration rules`
 - `refactor: simplify base URL normalization helper`
 - `test: add sub-microsecond duration rejection tests`
-- `chore: update development tool bounds in pyproject.toml`
+- `chore: add Nix flake and justfile`
 - `ci: align workflow triggers with main branch`
 
 ## Running Checks Before a Pull Request
 
-Run every check locally before pushing and before opening or updating a Pull Request:
+**With Just (inside `nix develop` or locally):**
+
+```bash
+just check        # alias: just c — runs lint + test
+just fmt          # format Python (Ruff) and Nix (nixfmt)
+just lint         # alias: just l — ruff format --check, ruff check, mypy
+just test         # alias: just t — pytest
+just build        # alias: just b — build sdist and wheel (--no-isolation)
+just format-nix   # alias: just fn — format Nix files
+```
+
+You can also run `nix flake check` to validate the flake and execute `just check` in a clean, offline Nix sandbox.
+
+**Without Just:**
 
 ```bash
 ruff format --check .
@@ -132,13 +156,7 @@ mypy
 pytest
 ```
 
-To format code automatically with Ruff:
-
-```bash
-ruff format .
-```
-
-All Pull Requests targeting `main` are automatically checked by GitHub Actions (formatting, linting, strict type checking, and tests across Python 3.11 through 3.15).
+All Pull Requests targeting `main` are automatically verified by GitHub Actions (formatting, linting, strict type checking, and tests across Python 3.11 through 3.15). **GitHub Actions CI remains the final reference** for tool versions and acceptance checks.
 
 ## Pull Requests
 
