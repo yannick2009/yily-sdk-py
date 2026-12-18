@@ -1,6 +1,6 @@
 # SDK Functional Contract
 
-This document captures the confirmed functional scope, runtime behavior, error catalog, and security rules of the Yily Python SDK (`yily`). Implementation topics that remain open are tracked in [design-decisions.md](design-decisions.md).
+This document captures the functional scope, public API contract, runtime behavior, error catalog, and security rules of the Yily Python SDK (`yily`). Architectural rationale and items deferred beyond v0.1 are tracked in [design-decisions.md](design-decisions.md).
 
 ## 1. Scope
 
@@ -11,27 +11,25 @@ This document captures the confirmed functional scope, runtime behavior, error c
 
 ## 2. Configuration and Client
 
-- Configuration is provided **explicitly** by the calling application to `Client(config)`.
+- Configuration is provided **explicitly** by the calling application via `Config` passed to `Client(config)`.
 - The SDK **must not** read credentials from process environment variables.
-- Five functional configuration fields are confirmed:
-  - Base URL
-  - Environment ID
-  - Read-scoped Personal Access Token (PAT)
-  - Optional timeout (default: **5 seconds**)
-  - Optional custom HTTP transport
-- Exact Python field names and types for `Config` remain to be finalized.
+- `Config` is an immutable, keyword-only dataclass (`@dataclass(frozen=True, slots=True, kw_only=True)`) validated eagerly at construction time with six fields:
+  - `base_url: str` — root URL of the Yily instance (preserves any reverse-proxy path prefix, without `/api/v1`).
+  - `environment_id: str` — environment identifier (`ENV` followed by 12 Base62 characters).
+  - `token: str` — read-scoped Personal Access Token (`yily_` followed by 32 Base64URL characters; excluded from `repr()`).
+  - `timeout: float = 5.0` — global per-operation timeout in seconds (finite and `> 0`).
+  - `allow_insecure_http: bool = False` — opt-in flag allowing `http://` targets outside literal loopback IPs.
+  - `transport: Transport | None = None` — optional custom HTTP transport; defaults to the standard-library transport when `None`.
 
 ## 3. Functional API
 
-The confirmed high-level API surface consists of:
+The public API surface consists of:
 
-- `Client(config)` — initializes a read-only client targeting a Yily instance and environment.
-- `get()` — retrieves the **active** value of a single variable (normalizes the variable name; rejects an empty normalized name with `INVALID_VARIABLE_NAME`).
-- `get_version()` — retrieves a specific positive integer version of a single variable (rejects non-positive or non-integer versions with `INVALID_VERSION`, and empty normalized names with `INVALID_VARIABLE_NAME`).
-- `get_all()` — retrieves all variables of the environment and their active values as a dictionary.
-- `load()` — retrieves mapped variables and loads them into a Python structure with native type conversions.
-
-*(Exact method signatures and parameter types will be finalized during API design.)*
+- `Client(config: Config)` — initializes a read-only client targeting the configured Yily instance and environment.
+- `get(name: str, *, cancel: Event | None = None) -> str` — retrieves the **active** value of a single variable (normalizes the variable name; rejects invalid names with `INVALID_VARIABLE_NAME`).
+- `get_version(name: str, version: int, *, cancel: Event | None = None) -> str` — retrieves a specific positive integer version (`1 <= version <= 2**63 - 1`, rejecting `bool`, non-integers, and out-of-range values with `INVALID_VERSION`, and invalid names with `INVALID_VARIABLE_NAME`).
+- `get_all(*, cancel: Event | None = None) -> dict[str, str]` — retrieves all variables of the environment and their active values as a dictionary.
+- `load(target: type[T], *, cancel: Event | None = None) -> T` — retrieves mapped variables for a dataclass type, converts values to native Python types, and returns a new instance.
 
 ## 4. Batch Retrieval and Version Selection
 
@@ -56,22 +54,22 @@ The confirmed high-level API surface consists of:
 
 The `load()` operation follows a 5-step pipeline:
 
-1. Inspect fields carrying Yily mapping metadata.
-2. Collect requested variable names and optional versions.
+1. Inspect the target dataclass and validate all field mappings before any network call.
+2. Collect requested variable names and optional versions, deduplicating identical selections.
 3. Retrieve all requested values in a single batch `POST` request.
 4. Convert values into target native Python types.
-5. **Atomic assignment:** Update or produce the target structure only if every retrieval and conversion succeeds.
+5. **Atomic construction:** Instantiate and return a new target dataclass only if every validation, retrieval, and conversion succeeds.
 
-Additional confirmed rules:
+Loader rules:
 
-- **Supported native types:** strings (`str`), integers (`int`, including 64-bit values), floating-point numbers (`float`), booleans (`bool`), and durations (`datetime.timedelta`).
-- Missing variables produce `VARIABLE_NOT_FOUND`.
-- Existing variables with empty values (`""`) are accepted.
-- Fields without Yily mapping metadata are ignored, as are environment variables not mapped to a field.
-- Unknown or repeated mapping options must produce `INVALID_FIELD` rather than being ignored silently.
+- **Target structures:** Dataclasses only in v0.1 (`frozen=True` supported).
+- **Field mapping:** Declared with `typing.Annotated[T, yily.Var(name, *, version=None)]`. Non-`Var` metadata is ignored; multiple `Var` markers on one field raise `INVALID_FIELD`.
+- **Supported native types:** `str`, `int` (signed 64-bit bounds), `float`, `bool`, and `datetime.timedelta`. Optional/union types (such as `str | None`) are not supported in v0.1 and raise `UNSUPPORTED_TYPE`.
+- **Unmapped and special fields:** Unmapped fields with `default` or `default_factory` keep their defaults; unmapped `init=False` fields are ignored; unmapped `init=True` fields without defaults, mapped `init=False` fields, `InitVar` fields, and unresolvable annotations raise `INVALID_FIELD` before any network call.
+- **No mapped fields:** A dataclass with no mapped fields returns `target()` without making a network request.
+- **Deduplication and `__post_init__`:** Multiple fields mapped to the same normalized variable and version are deduplicated in the batch request and converted independently per field. Exceptions raised inside `__post_init__` propagate unchanged.
+- Missing variables produce `VARIABLE_NOT_FOUND`; existing variables with empty values (`""`) are accepted; environment variables not mapped to a field are ignored.
 - Conversion failures produce `INVALID_VALUE`, identifying the variable name and target type while **never** exposing the secret value.
-
-*(The Python field mapping mechanism — e.g. `typing.Annotated` vs `dataclasses.field(metadata=...)` — remains open.)*
 
 ## 6. Duration Grammar and Precision
 
@@ -136,13 +134,13 @@ INVALID_TRANSPORT
 
 ## 8. HTTP Transport, Global Deadlines, and Cancellation
 
-- **Custom transport:** Optional in `Config`, defined as a lightweight `typing.Protocol` with a **single method**:
-  - **Inputs:** HTTP method, URL, headers, body, absolute deadline, and cancellation event (`threading.Event`).
-  - **Output:** status, headers, and body.
-- **Standard transport:** Implemented using the Python standard library only.
-- **SDK responsibilities:** The SDK validates the base URL and sets the `Authorization` header before invoking the transport.
-- **Global deadline:** A single overall deadline (default timeout: 5 seconds) covers an entire operation — including reading the full response body and multi-request operations such as `get_all()`. Custom transports must also respect this deadline.
-- **Cancellation:** Cooperative cancellation via `threading.Event`.
+- **Custom transport:** Optional in `Config`, defined as a `typing.Protocol` (`Transport`) with a single method `send(request: TransportRequest) -> TransportResponse`:
+  - `TransportRequest`: `method`, `url`, `deadline`, `headers`, `body`, `cancel`, `max_response_bytes` (default `10 MiB`), and `allow_insecure_http`.
+  - `TransportResponse`: `status_code`, lowercase multi-value `headers` (preserving duplicates such as `set-cookie`), and `body`.
+- **Standard transport:** Implemented using `http.client` only, with `Accept-Encoding: identity`, no automatic retries, and no automatic redirects. HTTP 4xx and 5xx responses are returned normally by the transport and interpreted by the SDK into `APIError`.
+- **SDK responsibilities:** The SDK validates the request URL (enforcing HTTPS outside literal loopback IPs unless `allow_insecure_http=True`, and rejecting embedded credentials) and sets the `Authorization` header before invoking the transport.
+- **Global deadline:** A single monotonic deadline (default timeout: 5 seconds) covers an entire operation — including reading the full response body and multi-request operations such as `get_all()`. Custom transports must honor `deadline`, `cancel`, and `max_response_bytes` cooperatively.
+- **Cancellation:** Cooperative cancellation via `threading.Event` (checked between phases and body chunks; blocked DNS lookups, TLS handshakes, and socket reads cannot be interrupted immediately in synchronous Python).
 
 ## 9. Security Rules
 
