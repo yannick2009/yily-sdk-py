@@ -17,10 +17,10 @@ This document separates technical decisions **confirmed** with the maintainer fr
 
 - **Synchronous initial SDK:** Async support is not part of the initial scope.
 - **Read-only scope:** Strictly limited to reading configuration values via a read-scoped Personal Access Token (PAT).
-- **Explicit configuration:** Passed explicitly to `Client(config)`; credentials are never loaded from environment variables.
-- **Five functional config fields:** base URL, environment ID, PAT, optional timeout (default 5 seconds), and optional custom transport.
-- **Core operations:** `Client(config)`, `get()`, `get_version()`, `get_all()`, and `load()`.
-- **Batch retrieval & version rules:** Batch `POST` endpoint (`1`–`1,000` unique selections), active vs explicit version handling, atomic `load()` assignment, and conflict detection (`CONFLICTING_VARIABLE_VERSION`).
+- **Explicit configuration:** `Config` is a `@dataclass(frozen=True, slots=True, kw_only=True)` with `base_url`, `environment_id`, `token` (`repr=False`), `timeout: float = 5.0`, `allow_insecure_http: bool = False`, and `transport: Transport | None = None`. Credentials are never loaded from environment variables.
+- **`base_url` convention:** `base_url` represents the root of the Yily instance (preserving any reverse-proxy prefix, without `/api/v1`). `Client` explicitly appends `/api/v1/...` via `build_endpoint()`.
+- **Core operations:** `Client(config)` (`TypeError` for non-`Config`, no artificial `close()` / context manager in v0.1), `get(name, *, cancel=None)`, `get_version(name, version, *, cancel=None)` (`1 <= version <= 2**63 - 1`, strict non-`bool` `int`), `get_all(*, cancel=None)` (single shared deadline, no client-side chunking above 1,000 variables), and `load()`.
+- **Batch retrieval, envelopes & version rules:** Batch `POST` endpoint (`1`–`1,000` unique selections), active vs explicit version handling, atomic `load()` assignment, and conflict detection (`CONFLICTING_VARIABLE_VERSION`). HTTP status is authoritative: non-2xx always produces `APIError` (never exposing raw bodies), malformed 2xx produces `DECODE_FAILED`, absent/`null` `data` maps to `[]` (`GET .../variables`) or `{}` (`POST .../variables/values`), and `GET .../variables` items are strictly validated (`dict` with non-empty `str` `"name"`).
 
 ### Duration Parsing
 
@@ -30,7 +30,7 @@ This document separates technical decisions **confirmed** with the maintainer fr
 ### Error Model
 
 - Base class `YilyError(Exception)` and `APIError(YilyError)` exposing `status_code`, `api_code`, and `message`.
-- Confirmed 21-code catalog (`MISSING_BASE_URL` through `INVALID_TRANSPORT`) and HTTP status mapping (`401` → `UNAUTHORIZED`, `404` → `NOT_FOUND`, other non-2xx → `API_ERROR`).
+- Confirmed 21-code catalog (`YilyErrorCode`, defined in `docs/sdk-contract.md`) and HTTP status mapping (`401` → `UNAUTHORIZED`, `404` → `NOT_FOUND`, other non-2xx → `API_ERROR`).
 - Distinction between `VARIABLE_NOT_FOUND` (absent from batch `200` response) and HTTP `404` (`APIError` with `NOT_FOUND`, including missing explicit versions carrying the server `api_code`).
 
 ### HTTP Transport, Deadlines, and Cancellation
@@ -39,7 +39,7 @@ This document separates technical decisions **confirmed** with the maintainer fr
 - Default transport (`StdlibHTTPTransport`) built exclusively on `http.client` with one connection per request closed in `finally`, `ssl.create_default_context()`, `Accept-Encoding: identity` (no automatic decompression), no automatic retries, and no automatic redirect following.
 - HTTP 4xx and 5xx responses are returned normally by the transport; the SDK layer interprets them into `APIError`.
 - URL validation runs before any transport invocation: HTTPS is required by default, literal loopback IPs (`127.0.0.0/8`, `::1`) are allowed over HTTP, other HTTP targets require `allow_insecure_http=True`, and embedded URL credentials are rejected.
-- Default `max_response_bytes` is `10 MiB` (configurable), enforced via `Content-Length` and incremental chunked reading in the default transport, with a post-return safety check in the SDK (custom transports remain responsible for bounding memory during reads).
+- The default `max_response_bytes` limit is `10 MiB`, enforced by the default transport through `Content-Length` checks and incremental response reading. The SDK also performs a post-return safety check. Custom transports remain responsible for bounding memory during reads.
 - Global monotonic deadline and cooperative `threading.Event` cancellation are checked before and after each request and between socket phases/chunks. Known Python synchronous networking limits (non-interruptible DNS lookups, TLS handshakes, and already-blocked socket reads) are documented rather than hidden; a bounded thread wrapper is deferred.
 
 ### Security
@@ -54,11 +54,6 @@ This document separates technical decisions **confirmed** with the maintainer fr
 
 The following topics remain open and must not be treated as final decisions yet:
 
-1. **Loader field mapping mechanism:**
+1. **Loader field mapping mechanism and `load()` signature:**
    - How Python structures declare Yily mapping metadata (e.g. `typing.Annotated` vs `dataclasses.field(metadata=...)`, or another idiomatic approach).
-   - Exact target structure conventions (e.g. supported class types, in-place mutation vs returning a populated instance).
-
-2. **Exact `Config` and `Client` Python API details:**
-   - Exact Python field names and types for `Config`.
-   - Exact method signatures for `Client` operations (`get`, `get_version`, `get_all`, `load`).
-   - Whether `Client` implements the context manager protocol (`__enter__` / `__exit__` / `close()`).
+   - Exact target structure conventions (e.g. supported class types, in-place mutation vs returning a populated instance) and exact `Client.load()` signature.

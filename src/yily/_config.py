@@ -68,7 +68,12 @@ def _validate_timeout(timeout: object) -> float:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Config:
-    """Validated, immutable configuration for the Yily SDK client."""
+    """Validated, immutable configuration for the Yily SDK client.
+
+    ``base_url`` must point to the root of the Yily instance (including any
+    reverse-proxy prefix, without ``/api/v1``); the client appends ``/api/v1``
+    explicitly when building API endpoints.
+    """
 
     base_url: str
     environment_id: str
