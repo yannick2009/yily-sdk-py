@@ -7,21 +7,19 @@ This directory records the functional contract and technical design decisions fo
 | Document | Purpose |
 | --- | --- |
 | [sdk-contract.md](sdk-contract.md) | Confirmed scope, API surface, batch and version rules, loader and duration contract, transport principles, error catalog, and security rules. |
-| [design-decisions.md](design-decisions.md) | Summary of confirmed technical decisions and open architecture questions still under review. |
+| [design-decisions.md](design-decisions.md) | Confirmed technical decisions for v0.1 and potential future extensions deferred beyond the initial release. |
 
 ## Decision Status Overview
 
 | Area | Status | Notes |
 | --- | --- | --- |
 | Packaging & runtime baseline (`yily`, Python `>=3.11`, stdlib-only) | Confirmed | Enforced in `pyproject.toml` and CI. |
-| Execution model (synchronous, read-only, explicit config) | Confirmed | Five functional config fields confirmed; exact Python field names/types remain to be finalized. |
-| Functional API, batch retrieval & version rules | Confirmed | `Client(config)`, `get()`, `get_version()`, `get_all()`, `load()`, batch `POST` endpoint, and version semantics confirmed. |
-| Loader functional behavior & native conversions | Confirmed | Atomic assignment, supported native types, and strict duration grammar (`datetime.timedelta`) confirmed. |
+| Execution model & `Config` (synchronous, read-only, explicit config) | Confirmed | Immutable `Config` (`frozen`, `slots`, `kw_only`) with eager validation. |
+| Functional API, batch retrieval & version rules | Confirmed | `Client(config)`, `get()`, `get_version()`, `get_all()`, `load()`, batch `POST` endpoint, and strict envelope/version semantics confirmed. |
+| Loader mapping & native conversions | Confirmed | `typing.Annotated` + `yily.Var(...)` on dataclasses (`Client.load(DataclassType) -> T`), atomic construction, supported native types, and strict duration grammar (`datetime.timedelta`). |
 | Error model & 21-code machine catalog | Confirmed | `YilyError(Exception)`, `APIError` (`status_code`, `api_code`, `message`), and HTTP mappings confirmed. |
-| Custom HTTP transport principles, global deadline & `threading.Event` cancellation | Confirmed | Single-method `typing.Protocol` contract principles confirmed; stdlib backend and edge cases remain open. |
+| HTTP transport, global deadline & `threading.Event` cancellation | Confirmed | Single-method `Transport` `Protocol`, `http.client` default transport, `10 MiB` limit, HTTPS default with loopback exception, cooperative cancellation. |
 | Security rules (HTTPS, no env-var credentials, no logging/persistence) | Confirmed | Documented in [sdk-contract.md](sdk-contract.md). |
-| Loader Python field mapping mechanism | Open | `typing.Annotated` vs `dataclasses.field(metadata=...)` not yet decided. |
-| Standard HTTP transport implementation & blocking cancellation | Open | `http.client` vs `urllib.request`, exact protocol signature, blocking interruption, and redirect/edge-case behaviors remain open. |
 
 ## Reference Priority
 
