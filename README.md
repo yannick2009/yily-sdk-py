@@ -2,7 +2,7 @@
 
 Official Python SDK for [Yily](https://github.com/yannick2009/yily), a lightweight configuration management tool.
 
-> **Status:** `v0.1.0` core implementation complete. Not yet published on PyPI.
+> **Status:** `v0.1.0` (Alpha).
 
 ## Philosophy
 
@@ -21,10 +21,8 @@ This SDK lets application developers retrieve configuration values from a Yily i
 
 ## Installation
 
-Until `yily` is published on PyPI, install it directly from GitHub or a local checkout:
-
 ```bash
-pip install "git+https://github.com/yannick2009/yily-sdk-py.git"
+pip install yily
 ```
 
 ## Quick Start
