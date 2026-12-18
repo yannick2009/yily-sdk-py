@@ -41,6 +41,17 @@ path = "src/yily/__init__.py"
 [tool.hatch.build.targets.wheel]
 packages = ["src/yily"]
 
+[tool.hatch.build.targets.sdist]
+include = [
+    "/src",
+    "/tests",
+    "/docs",
+    "/README.md",
+    "/LICENSE",
+    "/CONTRIBUTING.md",
+    "/pyproject.toml",
+]
+
 [tool.ruff]
 target-version = "py311"
 line-length = 88
