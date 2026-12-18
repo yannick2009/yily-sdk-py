@@ -35,11 +35,12 @@ This document separates technical decisions **confirmed** with the maintainer fr
 
 ### HTTP Transport, Deadlines, and Cancellation
 
-- Lightweight single-method `typing.Protocol` for optional custom transports (taking HTTP method, URL, headers, body, absolute deadline, and `threading.Event`; returning status, headers, and body).
-- Standard transport built exclusively on the Python standard library.
-- The SDK validates the base URL and sets the `Authorization` header.
-- Global deadline covers an entire operation — including reading the full response body and multi-request operations such as `get_all()` — and applies to custom transports as well.
-- Cooperative cancellation via `threading.Event`.
+- Lightweight single-method `Transport` (`typing.Protocol`) accepting an immutable `TransportRequest` (`method`, `url`, `deadline`, `headers`, `body`, `cancel`, `max_response_bytes`, `allow_insecure_http`) and returning an immutable `TransportResponse` (`status_code`, lowercase multi-value `headers` preserving duplicates such as `set-cookie`, `body`).
+- Default transport (`StdlibHTTPTransport`) built exclusively on `http.client` with one connection per request closed in `finally`, `ssl.create_default_context()`, `Accept-Encoding: identity` (no automatic decompression), no automatic retries, and no automatic redirect following.
+- HTTP 4xx and 5xx responses are returned normally by the transport; the SDK layer interprets them into `APIError`.
+- URL validation runs before any transport invocation: HTTPS is required by default, literal loopback IPs (`127.0.0.0/8`, `::1`) are allowed over HTTP, other HTTP targets require `allow_insecure_http=True`, and embedded URL credentials are rejected.
+- Default `max_response_bytes` is `10 MiB` (configurable), enforced via `Content-Length` and incremental chunked reading in the default transport, with a post-return safety check in the SDK (custom transports remain responsible for bounding memory during reads).
+- Global monotonic deadline and cooperative `threading.Event` cancellation are checked before and after each request and between socket phases/chunks. Known Python synchronous networking limits (non-interruptible DNS lookups, TLS handshakes, and already-blocked socket reads) are documented rather than hidden; a bounded thread wrapper is deferred.
 
 ### Security
 
@@ -57,15 +58,7 @@ The following topics remain open and must not be treated as final decisions yet:
    - How Python structures declare Yily mapping metadata (e.g. `typing.Annotated` vs `dataclasses.field(metadata=...)`, or another idiomatic approach).
    - Exact target structure conventions (e.g. supported class types, in-place mutation vs returning a populated instance).
 
-2. **Standard-library HTTP transport implementation:**
-   - Choice between `http.client` and `urllib.request`.
-   - Mechanisms for interrupting blocking I/O operations on cancellation (`threading.Event`) or deadline expiration.
-   - Redirect handling and other transport edge-case behaviors.
-
-3. **Exact transport `Protocol` signature:**
-   - Exact method name, parameter types, and request/response structures for the single-method `typing.Protocol`.
-
-4. **Exact `Config` and `Client` Python API details:**
+2. **Exact `Config` and `Client` Python API details:**
    - Exact Python field names and types for `Config`.
    - Exact method signatures for `Client` operations (`get`, `get_version`, `get_all`, `load`).
    - Whether `Client` implements the context manager protocol (`__enter__` / `__exit__` / `close()`).
