@@ -114,6 +114,7 @@ class TestURLValidation:
             "http://localhost:8080/api/v1/test",
             "http://yily:8080/api/v1/test",
             "http://192.168.1.10:8080/api/v1/test",
+            "http://[::ffff:127.0.0.1]:8080/api/v1/test",
         ],
     )
     def test_non_loopback_http_rejected_by_default_and_allowed_with_opt_in(

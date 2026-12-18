@@ -82,9 +82,12 @@ def validate_transport(transport: object) -> None:
 
 def _is_literal_loopback_ip(hostname: str) -> bool:
     try:
-        return ipaddress.ip_address(hostname).is_loopback
+        address = ipaddress.ip_address(hostname)
     except ValueError:
         return False
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
+        return False
+    return address.is_loopback
 
 
 def validate_request_url(
