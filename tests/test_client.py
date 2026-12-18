@@ -1,10 +1,13 @@
-"""Unit tests for Client core, get(), and get_version()."""
+"""Unit and HTTP integration tests for Client."""
 
 from __future__ import annotations
 
 import json
 import threading
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
@@ -340,3 +343,304 @@ class TestResponseAndErrorHandling:
                 cancel=None,
             )
         assert exc_info.value.code is YilyErrorCode.CONFLICTING_VARIABLE_VERSION
+
+
+class TestClientGetAll:
+    def test_get_all_lists_then_fetches_batch_under_single_deadline(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        now = 100.0
+        monkeypatch.setattr(time, "monotonic", lambda: now)
+
+        transport = _FakeTransport(
+            [
+                _json_response(
+                    200,
+                    {
+                        "status": 200,
+                        "data": [{"name": "DB_HOST"}, {"name": "EMPTY_VAR"}],
+                    },
+                ),
+                _json_response(
+                    200,
+                    {
+                        "status": 200,
+                        "data": {"DB_HOST": "localhost", "EMPTY_VAR": ""},
+                    },
+                ),
+            ]
+        )
+        client = Client(_make_config(transport))
+        result = client.get_all()
+
+        assert result == {"DB_HOST": "localhost", "EMPTY_VAR": ""}
+        assert len(transport.requests) == 2
+
+        list_req, batch_req = transport.requests
+        assert list_req.method == "GET"
+        assert (
+            list_req.url
+            == f"{VALID_BASE_URL}/api/v1/environments/{VALID_ENV_ID}/variables"
+        )
+        assert batch_req.method == "POST"
+        assert (
+            batch_req.url
+            == f"{VALID_BASE_URL}/api/v1/environments/{VALID_ENV_ID}/variables/values"
+        )
+        assert list_req.deadline == 105.0
+        assert batch_req.deadline == 105.0
+
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            {"status": 200, "data": []},
+            {"status": 200, "data": None},
+            {"status": 200},
+        ],
+    )
+    def test_get_all_empty_environment_short_circuits_without_post(
+        self,
+        payload: dict[str, object],
+    ) -> None:
+        transport = _FakeTransport([_json_response(200, payload)])
+        client = Client(_make_config(transport))
+
+        assert client.get_all() == {}
+        assert len(transport.requests) == 1
+        assert transport.requests[0].method == "GET"
+
+    @pytest.mark.parametrize(
+        "bad_payload",
+        [
+            {"status": 200, "data": {}},
+            {"status": 200, "data": [None]},
+            {"status": 200, "data": ["DB_HOST"]},
+            {"status": 200, "data": [{}]},
+            {"status": 200, "data": [{"name": ""}]},
+            {"status": 200, "data": [{"name": 123}]},
+        ],
+    )
+    def test_get_all_rejects_malformed_variable_list_strictly(
+        self,
+        bad_payload: dict[str, object],
+    ) -> None:
+        transport = _FakeTransport([_json_response(200, bad_payload)])
+        client = Client(_make_config(transport))
+
+        with pytest.raises(YilyError) as exc_info:
+            client.get_all()
+        assert exc_info.value.code is YilyErrorCode.DECODE_FAILED
+
+    def test_get_all_enforces_shared_deadline_across_both_requests(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        class RecordingTransport:
+            def __init__(self) -> None:
+                self.calls = 0
+
+            def send(self, request: TransportRequest) -> TransportResponse:
+                self.calls += 1
+                if self.calls == 1:
+                    return _json_response(
+                        200, {"status": 200, "data": [{"name": "DB_HOST"}]}
+                    )
+                raise AssertionError("second request should not be sent")
+
+        calls = 0
+
+        def monotonic() -> float:
+            nonlocal calls
+            calls += 1
+            # 1: get_all computes deadline = 100.0 + 5.0 = 105.0
+            # 2: send_request pre-check for GET -> 100.0 (ok)
+            # 3: send_request post-check for GET -> 104.0 (ok)
+            # 4: send_request pre-check for POST -> 105.1 (expired!)
+            return (100.0, 100.0, 104.0, 105.1)[min(calls - 1, 3)]
+
+        monkeypatch.setattr(time, "monotonic", monotonic)
+        transport = RecordingTransport()
+        cfg = Config(
+            base_url=VALID_BASE_URL,
+            environment_id=VALID_ENV_ID,
+            token=VALID_TOKEN,
+            timeout=5.0,
+            transport=transport,
+        )
+        client = Client(cfg)
+
+        with pytest.raises(YilyError) as exc_info:
+            client.get_all()
+        assert exc_info.value.code is YilyErrorCode.REQUEST_FAILED
+        assert transport.calls == 1
+
+    def test_get_all_cancels_before_second_request(self) -> None:
+        cancel = threading.Event()
+
+        class CancelAfterListTransport:
+            def __init__(self) -> None:
+                self.calls = 0
+
+            def send(self, request: TransportRequest) -> TransportResponse:
+                self.calls += 1
+                cancel.set()
+                return _json_response(
+                    200, {"status": 200, "data": [{"name": "DB_HOST"}]}
+                )
+
+        transport = CancelAfterListTransport()
+        cfg = Config(
+            base_url=VALID_BASE_URL,
+            environment_id=VALID_ENV_ID,
+            token=VALID_TOKEN,
+            transport=transport,
+        )
+        client = Client(cfg)
+
+        with pytest.raises(YilyError) as exc_info:
+            client.get_all(cancel=cancel)
+        assert exc_info.value.code is YilyErrorCode.REQUEST_FAILED
+        assert transport.calls == 1
+
+
+@contextmanager
+def _run_yily_test_server(
+    handler_cls: type[BaseHTTPRequestHandler],
+) -> Iterator[str]:
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{port}"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2.0)
+
+
+class TestClientHTTPIntegration:
+    def test_end_to_end_get_get_version_get_all_with_base_path(self) -> None:
+        recorded_auth: list[str | None] = []
+
+        class YilyHandler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                recorded_auth.append(self.headers.get("Authorization"))
+                expected = f"/yily/api/v1/environments/{VALID_ENV_ID}/variables"
+                if self.path != expected:
+                    self._send_json(404, {"code": "NOT_FOUND", "message": "bad path"})
+                    return
+                self._send_json(
+                    200,
+                    {
+                        "status": 200,
+                        "data": [{"name": "DB_HOST"}, {"name": "DB_PORT"}],
+                    },
+                )
+
+            def do_POST(self) -> None:
+                recorded_auth.append(self.headers.get("Authorization"))
+                expected = f"/yily/api/v1/environments/{VALID_ENV_ID}/variables/values"
+                if self.path != expected:
+                    self._send_json(404, {"code": "NOT_FOUND", "message": "bad path"})
+                    return
+                length = int(self.headers.get("Content-Length", "0"))
+                body = json.loads(self.rfile.read(length).decode("utf-8"))
+                variables = body["variables"]
+
+                if variables == [{"name": "DB_HOST", "version": 2}]:
+                    self._send_json(200, {"status": 200, "data": {"DB_HOST": "old"}})
+                    return
+                if variables == [{"name": "DB_HOST", "version": 99}]:
+                    self._send_json(
+                        404,
+                        {
+                            "status": 404,
+                            "code": "VARIABLE_VERSION_NOT_FOUND",
+                            "message": "version not found",
+                        },
+                    )
+                    return
+
+                store = {"DB_HOST": "localhost", "DB_PORT": "5432"}
+                data = {
+                    entry["name"]: store[entry["name"]]
+                    for entry in variables
+                    if entry["name"] in store
+                }
+                self._send_json(200, {"status": 200, "data": data})
+
+            def _send_json(self, status: int, payload: object) -> None:
+                raw = json.dumps(payload).encode("utf-8")
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def log_message(self, format: str, *args: object) -> None:
+                return
+
+        with _run_yily_test_server(YilyHandler) as server_url:
+            cfg = Config(
+                base_url=f"{server_url}/yily/",
+                environment_id=VALID_ENV_ID,
+                token=VALID_TOKEN,
+            )
+            client = Client(cfg)
+
+            assert client.get("db_host") == "localhost"
+            assert client.get_version("db_host", 2) == "old"
+            assert client.get_all() == {"DB_HOST": "localhost", "DB_PORT": "5432"}
+
+            with pytest.raises(YilyError) as missing_exc:
+                client.get("UNKNOWN_VAR")
+            assert missing_exc.value.code is YilyErrorCode.VARIABLE_NOT_FOUND
+
+            with pytest.raises(APIError) as ver_exc:
+                client.get_version("db_host", 99)
+            assert ver_exc.value.code is YilyErrorCode.NOT_FOUND
+            assert ver_exc.value.status_code == 404
+            assert ver_exc.value.api_code == "VARIABLE_VERSION_NOT_FOUND"
+
+        assert all(auth == f"Bearer {VALID_TOKEN}" for auth in recorded_auth)
+
+    def test_http_401_and_500_integration(self) -> None:
+        class ErrorHandler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                raw = b'{"code":"UNAUTHORIZED","message":"invalid token"}'
+                self.send_response(401)
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def do_POST(self) -> None:
+                raw = b"upstream error"
+                self.send_response(500)
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def log_message(self, format: str, *args: object) -> None:
+                return
+
+        with _run_yily_test_server(ErrorHandler) as server_url:
+            client = Client(
+                Config(
+                    base_url=server_url,
+                    environment_id=VALID_ENV_ID,
+                    token=VALID_TOKEN,
+                )
+            )
+            with pytest.raises(APIError) as exc_401:
+                client.get_all()
+            assert exc_401.value.code is YilyErrorCode.UNAUTHORIZED
+            assert exc_401.value.status_code == 401
+            assert exc_401.value.api_code == "UNAUTHORIZED"
+
+            with pytest.raises(APIError) as exc_500:
+                client.get("DB_HOST")
+            assert exc_500.value.code is YilyErrorCode.API_ERROR
+            assert exc_500.value.status_code == 500
+            assert "upstream error" not in exc_500.value.message

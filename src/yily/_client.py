@@ -80,6 +80,33 @@ def _to_api_error(response: TransportResponse) -> APIError:
     return APIError(status, f"yily: api error (status {status})")
 
 
+def _parse_variable_list(data: object) -> list[str]:
+    if data is None:
+        return []
+    if not isinstance(data, list):
+        raise YilyError(
+            YilyErrorCode.DECODE_FAILED,
+            "yily: failed to decode response: variable list must be an array",
+        )
+
+    names: list[str] = []
+    for item in data:
+        if not isinstance(item, dict):
+            raise YilyError(
+                YilyErrorCode.DECODE_FAILED,
+                "yily: failed to decode response: variable list item must be an object",
+            )
+        name = item.get("name")
+        if not isinstance(name, str) or not name:
+            raise YilyError(
+                YilyErrorCode.DECODE_FAILED,
+                "yily: failed to decode response: "
+                "variable name must be a non-empty string",
+            )
+        names.append(name)
+    return names
+
+
 def _parse_values_map(data: object) -> dict[str, str]:
     if data is None:
         return {}
@@ -163,6 +190,30 @@ class Client:
                 f'yily: variable "{normalized}" not found',
             )
         return values[normalized]
+
+    def get_all(self, *, cancel: Event | None = None) -> dict[str, str]:
+        """Retrieve all variables of the environment and their active values.
+
+        Performs two requests (list names, then batch values) under a single
+        overall deadline, so the returned dictionary is not an atomic snapshot.
+        ``cancel`` is cooperative.
+        """
+        deadline = time.monotonic() + self._config.timeout
+        data = self._request_json(
+            "GET",
+            self._build_url("variables"),
+            deadline=deadline,
+            cancel=cancel,
+        )
+        names = _parse_variable_list(data)
+        if not names:
+            return {}
+
+        return self._fetch_batch_values(
+            [(name, 0) for name in names],
+            deadline=deadline,
+            cancel=cancel,
+        )
 
     def _build_url(self, *segments: str) -> str:
         return build_endpoint(
