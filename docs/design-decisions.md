@@ -19,7 +19,16 @@ This document separates technical decisions **confirmed** with the maintainer fr
 - **Read-only scope:** Strictly limited to reading configuration values via a read-scoped Personal Access Token (PAT).
 - **Explicit configuration:** `Config` is a `@dataclass(frozen=True, slots=True, kw_only=True)` with `base_url`, `environment_id`, `token` (`repr=False`), `timeout: float = 5.0`, `allow_insecure_http: bool = False`, and `transport: Transport | None = None`. Credentials are never loaded from environment variables.
 - **`base_url` convention:** `base_url` represents the root of the Yily instance (preserving any reverse-proxy prefix, without `/api/v1`). `Client` explicitly appends `/api/v1/...` via `build_endpoint()`.
-- **Core operations:** `Client(config)` (`TypeError` for non-`Config`, no artificial `close()` / context manager in v0.1), `get(name, *, cancel=None)`, `get_version(name, version, *, cancel=None)` (`1 <= version <= 2**63 - 1`, strict non-`bool` `int`), `get_all(*, cancel=None)` (single shared deadline, no client-side chunking above 1,000 variables), and `load()`.
+- **Core operations:** `Client(config)` (`TypeError` for non-`Config`, no artificial `close()` / context manager in v0.1), `get(name, *, cancel=None)`, `get_version(name, version, *, cancel=None)` (`1 <= version <= 2**63 - 1`, strict non-`bool` `int`), `get_all(*, cancel=None)` (single shared deadline, no client-side chunking above 1,000 variables), and `load(target, *, cancel=None)`.
+- **Typed Loader (`load()`):**
+  - Dataclasses only in v0.1; `Client.load(TargetDataclass)` returns a newly constructed instance (supports `frozen=True` and guarantees atomic loading).
+  - Mapping uses `typing.Annotated[T, yily.Var(name, *, version=None)]`. `Var` is purely declarative; name (`INVALID_VARIABLE_NAME`), version (`INVALID_VERSION`), type (`UNSUPPORTED_TYPE`), and conflict (`CONFLICTING_VARIABLE_VERSION`) validation all run during pre-network inspection.
+  - Non-`Var` metadata in `Annotated` is ignored; multiple `Var` markers on one field raise `INVALID_FIELD`.
+  - Unmapped fields with `default` or `default_factory` keep their defaults; unmapped `init=False` fields are ignored; unmapped `init=True` fields without defaults, mapped `init=False` fields, `InitVar` fields, and unresolvable annotations raise `INVALID_FIELD` before any network call.
+  - Optional/union types (such as `str | None`) are not supported in v0.1 and raise `UNSUPPORTED_TYPE`.
+  - Dataclasses with no mapped fields return `target()` without making a network request.
+  - Multiple fields requesting the same normalized variable and same version are deduplicated in the batch request and converted independently per field.
+  - User exceptions raised inside `__post_init__` propagate unchanged.
 - **Batch retrieval, envelopes & version rules:** Batch `POST` endpoint (`1`–`1,000` unique selections), active vs explicit version handling, atomic `load()` assignment, and conflict detection (`CONFLICTING_VARIABLE_VERSION`). HTTP status is authoritative: non-2xx always produces `APIError` (never exposing raw bodies), malformed 2xx produces `DECODE_FAILED`, absent/`null` `data` maps to `[]` (`GET .../variables`) or `{}` (`POST .../variables/values`), and `GET .../variables` items are strictly validated (`dict` with non-empty `str` `"name"`).
 
 ### Duration Parsing
@@ -50,10 +59,6 @@ This document separates technical decisions **confirmed** with the maintainer fr
 
 ---
 
-## Open Questions (Not Yet Decided)
+## Deferred Beyond v0.1
 
-The following topics remain open and must not be treated as final decisions yet:
-
-1. **Loader field mapping mechanism and `load()` signature:**
-   - How Python structures declare Yily mapping metadata (e.g. `typing.Annotated` vs `dataclasses.field(metadata=...)`, or another idiomatic approach).
-   - Exact target structure conventions (e.g. supported class types, in-place mutation vs returning a populated instance) and exact `Client.load()` signature.
+All v0.1 core SDK design decisions are resolved and documented above. Potential future extensions include non-dataclass targets, optional/union field types, and a bounded transport wrapper. These topics are outside the current scope and may be revisited in a future version.
