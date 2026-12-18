@@ -6,9 +6,12 @@ import json
 import time
 from collections.abc import Sequence
 from threading import Event
+from typing import TypeVar
 
 from ._config import Config
+from ._conversions import convert
 from ._errors import APIError, YilyError, YilyErrorCode
+from ._loader import inspect_dataclass
 from ._transport import (
     DEFAULT_MAX_RESPONSE_BYTES,
     StdlibHTTPTransport,
@@ -20,6 +23,7 @@ from ._transport import (
 from ._utils import build_endpoint, normalize_variable_name
 
 _MAX_INT64 = (1 << 63) - 1
+_T = TypeVar("_T")
 
 
 def _validate_version(version: object) -> int:
@@ -214,6 +218,39 @@ class Client:
             deadline=deadline,
             cancel=cancel,
         )
+
+    def load(self, target: type[_T], *, cancel: Event | None = None) -> _T:
+        """Load mapped variables into a new dataclass instance.
+
+        All mapped fields are fetched in a single batch request, converted to
+        their declared native types, and applied atomically when constructing
+        ``target``. ``cancel`` is cooperative.
+        """
+        specs = inspect_dataclass(target)
+        if not specs:
+            return target()
+
+        deadline = time.monotonic() + self._config.timeout
+        values = self._fetch_batch_values(
+            [(spec.variable_name, spec.version) for spec in specs],
+            deadline=deadline,
+            cancel=cancel,
+        )
+
+        converted: dict[str, object] = {}
+        for spec in specs:
+            if spec.variable_name not in values:
+                raise YilyError(
+                    YilyErrorCode.VARIABLE_NOT_FOUND,
+                    f'yily: variable "{spec.variable_name}" not found',
+                )
+            converted[spec.field_name] = convert(
+                values[spec.variable_name],
+                spec.target_type,
+                variable_name=spec.variable_name,
+            )
+
+        return target(**converted)
 
     def _build_url(self, *segments: str) -> str:
         return build_endpoint(
