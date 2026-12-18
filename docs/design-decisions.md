@@ -1,6 +1,6 @@
 # Technical Design Decisions
 
-This document separates technical decisions **confirmed** with the maintainer from architecture topics that remain **open** and require further review before implementation.
+This document records the technical decisions confirmed for v0.1 and potential future extensions deferred beyond the initial release.
 
 ## Confirmed Decisions
 
